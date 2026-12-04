@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Clash Live</string>
+    <string name="girls_base_name">မိန်းကလေးစခန်း</string>
+    <string name="boys_base_name">ယောကျားလေးစခန်း</string>
+    <string name="live_badge">LIVE</string>
+    <string name="camera_on">ကင်မရာ ဖွင့်ထားသည်</string>
+    <string name="camera_off">ကင်မရာ ပိတ်ထားသည်</string>
+    <string name="camera_permission_needed">Live Facecam အသုံးပြုရန် Camera ခွင့်ပြုချက် လိုအပ်ပါသည်</string>
+    <string name="allow_camera">ခွင့်ပြုမည်</string>
+</resources>

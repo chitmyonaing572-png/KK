@@ -1,0 +1,6 @@
+{
+  "name": "Clash Live",
+  "description": "CoC-style TikTok Live Girls vs Boys base battle game with gift-triggered raids, Burmese voice callouts, 5 copyright-free Myanmar tracks, CameraX facecam overlay, and screen-wide gift VFX.",
+  "requestFramePermissions": ["CAMERA"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
