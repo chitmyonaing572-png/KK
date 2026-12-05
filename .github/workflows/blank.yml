@@ -71,13 +71,15 @@ jobs:
 
       - name: Publish APK to GitHub Releases
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="clash-live-v1.0.${GITHUB_RUN_NUMBER}"
-          cp app/build/outputs/apk/debug/app-debug.apk ClashLive-v1.0.${GITHUB_RUN_NUMBER}.apk
-          gh release create "$TAG" "ClashLive-v1.0.${GITHUB_RUN_NUMBER}.apk" \
-            --title "Clash Live v1.0.${GITHUB_RUN_NUMBER}" \
-            --notes "Clash Live Android APK (tap .apk below to download directly)" \
-            --clobber
+          TAG="latest"
+          cp app/build/outputs/apk/debug/app-debug.apk ClashLive.apk
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" ClashLive.apk --clobber
+          else
+            gh release create "$TAG" ClashLive.apk \
+              --title "Clash Live APK (Latest)" \
+              --notes "Tap ClashLive.apk below to download and install on Android."
+          fi
