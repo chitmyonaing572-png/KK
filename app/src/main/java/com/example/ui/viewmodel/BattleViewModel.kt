@@ -8,6 +8,9 @@ import com.example.audio.MyanmarAudioEngine
 import com.example.audio.SfxKind
 import com.example.data.PersistedLiveConfig
 import com.example.data.SettingsRepository
+import com.example.live.LiveConnectionState
+import com.example.live.TikTokLiveConnector
+import com.example.live.TikTokLiveEvent
 import com.example.model.AudioSettings
 import com.example.model.FloatingText
 import com.example.model.GiftBannerEvent
@@ -15,17 +18,15 @@ import com.example.model.GiftRuleConfig
 import com.example.model.GiftType
 import com.example.model.GiftVfxStyle
 import com.example.model.LiveChatMessage
+import com.example.model.Projectile
+import com.example.model.ShockwaveRing
 import com.example.model.Team
 import com.example.model.TroopEntity
 import com.example.model.TroopType
-import com.example.model.Projectile
-import com.example.model.ShockwaveRing
 import com.example.model.VfxParticle
 import com.example.ui.theme.BoysBright
-import com.example.ui.theme.BoysPrimary
 import com.example.ui.theme.DangerCrimson
 import com.example.ui.theme.GirlsBright
-import com.example.ui.theme.GirlsPrimary
 import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.VictoryEmerald
 import kotlinx.coroutines.delay
@@ -50,8 +51,8 @@ data class BattleUiState(
     val boysWins: Int = 0,
     val roundNumber: Int = 1,
     val roundSecondsElapsed: Int = 0,
-    val viewerCount: Int = 1284,
-    val likeCount: Int = 24600,
+    val viewerCount: Int = 0,
+    val likeCount: Long = 0L,
     val troops: List<TroopEntity> = emptyList(),
     val projectiles: List<Projectile> = emptyList(),
     val particles: List<VfxParticle> = emptyList(),
@@ -68,13 +69,15 @@ data class BattleUiState(
     val isCameraEnabled: Boolean = false,
     val isFrontCamera: Boolean = true,
     val isCleanStreamMode: Boolean = false,
-    val tiktokHandle: String = "@shwe_clash_live",
-    val autoLiveEnabled: Boolean = true,
+    val tiktokHandle: String = "",
+    val bridgeWsUrl: String = "",
+    val liveConnectionState: LiveConnectionState = LiveConnectionState.Disconnected,
+    val autoLiveEnabled: Boolean = false,
     val audioSettings: AudioSettings = AudioSettings(),
     val giftRules: Map<GiftType, GiftRuleConfig> = GiftType.entries.associateWith {
         GiftRuleConfig(it.defaultTroop, it.defaultCount)
     },
-    val lastVoiceCaption: String = "မင်္ဂလာပါ! Clash Live စစ်မြေပြင်မှ ကြိုဆိုပါတယ်",
+    val lastVoiceCaption: String = "TikTok Live ချိတ်ဆက်ပြီး လက်ဆောင်ပေးမှ တိုက်ပွဲစတင်ပါမည်",
     val isMyanmarTtsReady: Boolean = false,
 )
 
@@ -82,6 +85,7 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
 
     private val settingsRepo = SettingsRepository(application)
     private val audioEngine = MyanmarAudioEngine(application)
+    private val liveConnector = TikTokLiveConnector(viewModelScope)
 
     private val _uiState = MutableStateFlow(BattleUiState())
     val uiState: StateFlow<BattleUiState> = _uiState.asStateFlow()
@@ -97,45 +101,46 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
     private var lastBannerTimeMs = 0L
     private var comboCounter = 0
 
-    private val demoSendersGirls = listOf(
-        "Su Myat 🌸", "May Thu 💖", "Hnin Wai ✨", "Phyu Sin 🦋", "Thuzar_99 🌹", "Aye Chan 💕"
-    )
-    private val demoSendersBoys = listOf(
-        "Ko Kyaw ⚔️", "Min Khant 🛡️", "Zaw Min 🔥", "Aung Aung ⚡", "Htet Lin 🐉", "Kyaw Zin 👑"
-    )
-    private val demoChatLines = listOf(
-        Pair(Team.GIRLS, "မိန်းကလေးစခန်း Go Go! 🌸💪"),
-        Pair(Team.BOYS, "ယောကျားလေးတို့ စခန်းမကျစေနဲ့ ⚔️"),
-        Pair(Team.GIRLS, "နှင်းဆီပန်းတွေ ပေးလိုက်ကြရအောင် 🌹"),
-        Pair(Team.BOYS, "နဂါးကြီး ထွက်လာပြီ ဟေ့ 🐉🔥"),
-        Pair(null, "Live က အရမ်းမိုက်တယ်ဗျို့ 👏✨"),
-        Pair(Team.GIRLS, "Girls Power 👑💖"),
-        Pair(Team.BOYS, "Boys Army ချီတက်မယ် 🛡️⚡"),
-    )
+    // Tracks which team each real TikTok viewer voted for in chat, plus alternating fallback
+    private val viewerTeamVotes = HashMap<String, Team>()
+    private var nextUnassignedTeam = Team.GIRLS
+    private var initialConfigLoaded = false
+
+    private val demoSendersGirls = listOf("Su Myat 🌸", "May Thu 💖", "Hnin Wai ✨", "Phyu Sin 🦋")
+    private val demoSendersBoys = listOf("Ko Kyaw ⚔️", "Min Khant 🛡️", "Zaw Min 🔥", "Aung Aung ⚡")
 
     init {
         observePersistedConfig()
         observeAudioCaptions()
-        seedInitialChat()
+        observeRealTikTokLive()
         startGameLoop()
-        startAutoLiveSimulator()
+        startOptionalDemoLoop()
     }
 
     private fun observePersistedConfig() {
         viewModelScope.launch {
             settingsRepo.configFlow.collect { cfg: PersistedLiveConfig ->
                 audioEngine.updateSettings(cfg.audioSettings)
+                val shouldAutoConnect = !initialConfigLoaded &&
+                    (cfg.tiktokHandle.isNotBlank() || cfg.bridgeWsUrl.isNotBlank())
+                initialConfigLoaded = true
+
                 _uiState.update { state ->
                     val maxChanged = state.baseMaxHp != cfg.baseMaxHp
                     state.copy(
                         audioSettings = cfg.audioSettings,
                         tiktokHandle = cfg.tiktokHandle,
+                        bridgeWsUrl = cfg.bridgeWsUrl,
                         autoLiveEnabled = cfg.autoLiveEnabled,
                         baseMaxHp = cfg.baseMaxHp,
                         girlsBaseHp = if (maxChanged) cfg.baseMaxHp else state.girlsBaseHp.coerceAtMost(cfg.baseMaxHp),
                         boysBaseHp = if (maxChanged) cfg.baseMaxHp else state.boysBaseHp.coerceAtMost(cfg.baseMaxHp),
                         giftRules = cfg.giftRules,
                     )
+                }
+
+                if (shouldAutoConnect) {
+                    liveConnector.connect(cfg.tiktokHandle, cfg.bridgeWsUrl)
                 }
             }
         }
@@ -154,15 +159,112 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun seedInitialChat() {
-        _uiState.update {
-            it.copy(
-                chatMessages = listOf(
-                    LiveChatMessage(nextId(), "System", "Clash Live စစ်မြေပြင် စတင်ပါပြီ! ⚔️", null),
-                    LiveChatMessage(nextId(), "Su Myat 🌸", "မိန်းကလေးစခန်း အနိုင်ရမယ်! 💖", Team.GIRLS),
-                    LiveChatMessage(nextId(), "Ko Kyaw ⚔️", "ယောကျားလေးစခန်း အသင့်ပဲ! 🛡️", Team.BOYS),
-                ),
-            )
+    private fun observeRealTikTokLive() {
+        viewModelScope.launch {
+            liveConnector.connectionState.collect { connState ->
+                _uiState.update { it.copy(liveConnectionState = connState) }
+                if (connState is LiveConnectionState.Connected) {
+                    appendChat(
+                        LiveChatMessage(
+                            id = nextId(),
+                            sender = "LIVE",
+                            message = "${connState.target} ချိတ်ဆက်ပြီးပါပြီ (${connState.modeLabel})",
+                            team = null,
+                        ),
+                    )
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            liveConnector.events.collect { event ->
+                when (event) {
+                    is TikTokLiveEvent.ViewerCountUpdated -> {
+                        _uiState.update { it.copy(viewerCount = event.count) }
+                    }
+
+                    is TikTokLiveEvent.ChatReceived -> {
+                        val votedTeam = detectTeamFromComment(event.comment)
+                        if (votedTeam != null) {
+                            viewerTeamVotes[event.sender] = votedTeam
+                        }
+                        val team = votedTeam ?: viewerTeamVotes[event.sender]
+                        appendChat(
+                            LiveChatMessage(
+                                id = nextId(),
+                                sender = event.sender,
+                                message = event.comment,
+                                team = team,
+                            ),
+                        )
+                    }
+
+                    is TikTokLiveEvent.LikeReceived -> {
+                        _uiState.update { s ->
+                            val nextLikes = event.totalLikes ?: (s.likeCount + event.count)
+                            s.copy(likeCount = nextLikes)
+                        }
+                        val team = viewerTeamVotes[event.sender]
+                        if (team != null) {
+                            // Subtle floating heart VFX on real likes
+                            val heart = VfxParticle(
+                                id = nextId(),
+                                x = 0.2f + rng.nextFloat() * 0.6f,
+                                y = if (team == Team.GIRLS) 0.28f else 0.72f,
+                                vx = (rng.nextFloat() - 0.5f) * 0.08f,
+                                vy = if (team == Team.GIRLS) 0.08f else -0.08f,
+                                radius = 5f,
+                                color = team.primaryColor,
+                                life = 0.8f,
+                                maxLife = 0.8f,
+                                symbol = "💖",
+                            )
+                            _uiState.update { s ->
+                                s.copy(particles = (s.particles + heart).takeLast(180))
+                            }
+                        }
+                    }
+
+                    is TikTokLiveEvent.GiftReceived -> {
+                        val team = viewerTeamVotes[event.sender] ?: run {
+                            val assigned = nextUnassignedTeam
+                            nextUnassignedTeam = if (assigned == Team.GIRLS) Team.BOYS else Team.GIRLS
+                            viewerTeamVotes[event.sender] = assigned
+                            assigned
+                        }
+                        val repeats = event.repeatCount.coerceIn(1, 5)
+                        repeat(repeats) {
+                            triggerGift(
+                                gift = event.mappedGift,
+                                team = team,
+                                senderName = event.sender,
+                            )
+                        }
+                    }
+
+                    is TikTokLiveEvent.MemberJoined -> {
+                        appendChat(
+                            LiveChatMessage(
+                                id = nextId(),
+                                sender = event.sender,
+                                message = "Live ထဲဝင်လာပါပြီ 👋 (g / b ရိုက်ပြီး အဖွဲ့ရွေးနိုင်ပါတယ်)",
+                                team = null,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun detectTeamFromComment(comment: String): Team? {
+        val lower = comment.trim().lowercase()
+        return when {
+            lower == "1" || lower == "g" || lower.contains("girl") ||
+                lower.contains("မိန်း") || lower.contains("🌸") || lower.contains("💖") -> Team.GIRLS
+            lower == "2" || lower == "b" || lower.contains("boy") ||
+                lower.contains("ယောကျ") || lower.contains("⚔") || lower.contains("🛡") -> Team.BOYS
+            else -> null
         }
     }
 
@@ -170,11 +272,35 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
     fun onAppResume() = audioEngine.onResume()
 
     override fun onCleared() {
+        liveConnector.disconnect()
         audioEngine.release()
         super.onCleared()
     }
 
     // --- Streamer UI Actions ---
+
+    fun connectTikTokLive(handle: String, bridgeWsUrl: String) {
+        val current = _uiState.value
+        viewModelScope.launch {
+            settingsRepo.updateStreamConfig(
+                tiktokHandle = handle,
+                bridgeWsUrl = bridgeWsUrl,
+                autoLiveEnabled = current.autoLiveEnabled,
+                baseMaxHp = current.baseMaxHp,
+            )
+        }
+        liveConnector.connect(handle, bridgeWsUrl)
+    }
+
+    fun disconnectTikTokLive() {
+        liveConnector.disconnect()
+        _uiState.update {
+            it.copy(
+                viewerCount = 0,
+                likeCount = 0L,
+            )
+        }
+    }
 
     fun selectGiftTeam(team: Team) {
         _uiState.update { it.copy(selectedGiftTeam = team) }
@@ -192,20 +318,18 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(isCleanStreamMode = !it.isCleanStreamMode) }
     }
 
-    fun toggleAutoLive() {
-        val current = _uiState.value
+    fun updateStreamConfig(
+        tiktokHandle: String,
+        bridgeWsUrl: String,
+        autoLiveEnabled: Boolean,
+        baseMaxHp: Int,
+        connectNow: Boolean = false,
+    ) {
         viewModelScope.launch {
-            settingsRepo.updateStreamConfig(
-                tiktokHandle = current.tiktokHandle,
-                autoLiveEnabled = !current.autoLiveEnabled,
-                baseMaxHp = current.baseMaxHp,
-            )
+            settingsRepo.updateStreamConfig(tiktokHandle, bridgeWsUrl, autoLiveEnabled, baseMaxHp)
         }
-    }
-
-    fun updateStreamConfig(tiktokHandle: String, autoLiveEnabled: Boolean, baseMaxHp: Int) {
-        viewModelScope.launch {
-            settingsRepo.updateStreamConfig(tiktokHandle, autoLiveEnabled, baseMaxHp)
+        if (connectNow) {
+            liveConnector.connect(tiktokHandle, bridgeWsUrl)
         }
     }
 
@@ -243,26 +367,13 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
-    fun sendCustomChat(message: String) {
-        if (message.isBlank()) return
-        val clean = message.trim()
-        appendChat(
-            LiveChatMessage(
-                id = nextId(),
-                sender = _uiState.value.tiktokHandle,
-                message = clean,
-                team = _uiState.value.selectedGiftTeam,
-            ),
-        )
-    }
-
     fun resetRoundNow() {
         startNewRound(announce = true)
     }
 
     /**
-     * Triggers a gift for a specific team, spawns the mapped troops, heals base if applicable,
-     * plays SFX + Burmese voice announcement, and fires screen-wide particle/shockwave VFX.
+     * Spawns troops ONLY when a real TikTok Live gift arrives (or when the streamer
+     * manually taps a gift button / enables Test Mode).
      */
     fun triggerGift(
         gift: GiftType,
@@ -288,7 +399,7 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
         lastBannerTeam = team
         lastBannerTimeMs = now
 
-        val spawnOriginY = if (team == Team.GIRLS) 0.20f else 0.80f
+        val spawnOriginY = if (team == Team.GIRLS) 0.27f else 0.73f
         val newTroops = List(rule.spawnCount) { idx ->
             val laneX = if (rule.spawnCount == 1) {
                 0.5f
@@ -296,20 +407,19 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
                 val baseLane = if (idx % 2 == 0) 0.34f else 0.66f
                 (baseLane + (rng.nextFloat() - 0.5f) * 0.10f).coerceIn(0.18f, 0.82f)
             }
-            val jitterY = (rng.nextFloat() - 0.5f) * 0.04f
+            val jitterY = (rng.nextFloat() - 0.5f) * 0.03f
             TroopEntity(
                 id = nextId(),
                 team = team,
                 type = rule.troopType,
                 x = laneX,
-                y = (spawnOriginY + jitterY).coerceIn(0.16f, 0.84f),
+                y = (spawnOriginY + jitterY).coerceIn(0.24f, 0.76f),
                 hp = rule.troopType.maxHp,
                 maxHp = rule.troopType.maxHp,
                 stridePhase = rng.nextFloat() * 6.28f,
             )
         }
 
-        // Screen-wide gift VFX burst
         val vfxParticles = buildGiftParticles(gift, team, spawnOriginY)
         val vfxRings = buildGiftShockwaves(gift, team, spawnOriginY)
         val shakeBoost = when (gift) {
@@ -324,7 +434,7 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
             healTexts += FloatingText(
                 id = nextId(),
                 x = 0.5f,
-                y = 0.14f,
+                y = 0.23f,
                 text = "+${gift.baseHeal} HP",
                 color = VictoryEmerald,
                 isLarge = true,
@@ -338,7 +448,7 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
             healTexts += FloatingText(
                 id = nextId(),
                 x = 0.5f,
-                y = 0.86f,
+                y = 0.77f,
                 text = "+${gift.baseHeal} HP",
                 color = VictoryEmerald,
                 isLarge = true,
@@ -363,7 +473,6 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
             current.copy(
                 girlsBaseHp = healedGirls,
                 boysBaseHp = healedBoys,
-                likeCount = current.likeCount + gift.coinCost * 12 + 5,
                 troops = (current.troops + newTroops).takeLast(64),
                 particles = (current.particles + vfxParticles).takeLast(180),
                 shockwaves = (current.shockwaves + vfxRings).takeLast(12),
@@ -377,7 +486,7 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
             LiveChatMessage(
                 id = nextId(),
                 sender = actualSender,
-                message = "${gift.emoji} ${gift.labelMm} → ${team.displayNameMm} (${rule.troopType.labelMm} x${rule.spawnCount})",
+                message = "${gift.emoji} ${gift.labelMm} → ${rule.troopType.labelMm} x${rule.spawnCount}",
                 team = team,
                 isGift = true,
             ),
@@ -410,7 +519,6 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
             GiftVfxStyle.DRAGON_FIRE -> "🔥"
             GiftVfxStyle.SUPERNOVA -> "👑"
         }
-        val centerX = 0.5f
         val centerY = if (gift.coinCost >= 500) 0.5f else originY
 
         return List(count) { idx ->
@@ -423,7 +531,7 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
             }
             VfxParticle(
                 id = nextId(),
-                x = centerX + (rng.nextFloat() - 0.5f) * 0.16f,
+                x = 0.5f + (rng.nextFloat() - 0.5f) * 0.16f,
                 y = centerY + (rng.nextFloat() - 0.5f) * 0.10f,
                 vx = cos(angle) * speed,
                 vy = sin(angle) * speed,
@@ -463,53 +571,27 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun appendChat(msg: LiveChatMessage) {
         _uiState.update { state ->
-            state.copy(chatMessages = (state.chatMessages + msg).takeLast(18))
+            state.copy(chatMessages = (state.chatMessages + msg).takeLast(14))
         }
     }
 
-    private fun startAutoLiveSimulator() {
+    private fun startOptionalDemoLoop() {
         viewModelScope.launch {
-            var tick = 0
             while (isActive) {
-                delay(1800L)
+                delay(2400L)
                 val state = _uiState.value
+                // Only runs when user explicitly enables Demo Test Mode
                 if (!state.autoLiveEnabled || state.winnerTeam != null) continue
-
-                tick++
-                // Subtle live viewer fluctuation
-                val viewerDelta = rng.nextInt(-18, 28)
-                _uiState.update { s ->
-                    s.copy(
-                        viewerCount = (s.viewerCount + viewerDelta).coerceIn(240, 9999),
-                        likeCount = s.likeCount + rng.nextInt(15, 65),
-                    )
+                val team = if (rng.nextBoolean()) Team.GIRLS else Team.BOYS
+                val roll = rng.nextInt(100)
+                val gift = when {
+                    roll < 55 -> GiftType.ROSE
+                    roll < 78 -> GiftType.HEART
+                    roll < 90 -> GiftType.ICE_CREAM
+                    roll < 97 -> GiftType.DOUGHNUT
+                    else -> GiftType.LION
                 }
-
-                // Periodic viewer chat
-                if (tick % 2 == 0) {
-                    val (team, text) = demoChatLines.random(rng)
-                    val sender = when (team) {
-                        Team.GIRLS -> demoSendersGirls.random(rng)
-                        Team.BOYS -> demoSendersBoys.random(rng)
-                        null -> "Viewer_${rng.nextInt(10, 99)}"
-                    }
-                    appendChat(LiveChatMessage(nextId(), sender, text, team))
-                }
-
-                // Periodic viewer gifts keeping the Clash battle lively
-                if (tick % 2 == 1) {
-                    val team = if (rng.nextBoolean()) Team.GIRLS else Team.BOYS
-                    val roll = rng.nextInt(100)
-                    val gift = when {
-                        roll < 46 -> GiftType.ROSE
-                        roll < 70 -> GiftType.HEART
-                        roll < 84 -> GiftType.ICE_CREAM
-                        roll < 93 -> GiftType.DOUGHNUT
-                        roll < 98 -> GiftType.LION
-                        else -> GiftType.CROWN
-                    }
-                    triggerGift(gift = gift, team = team)
-                }
+                triggerGift(gift = gift, team = team)
             }
         }
     }
@@ -523,14 +605,13 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
             var lowHpAnnouncedBoys = false
 
             while (isActive) {
-                delay(20L) // ~50 FPS smooth battle updates
+                delay(20L)
                 val nowNs = System.nanoTime()
                 val dt = ((nowNs - lastTickNs) / 1_000_000_000f).coerceIn(0.005f, 0.05f)
                 lastTickNs = nowNs
 
                 val current = _uiState.value
 
-                // Expire banner after 3.2 seconds
                 val bannerExpired = current.activeBanner != null &&
                     (System.currentTimeMillis() - current.activeBanner.createdAtMs) > 3200L
 
@@ -573,7 +654,12 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
                     continue
                 }
 
-                secondAccumulator += dt
+                // Only tick round timer while battle troops exist or connected live
+                val shouldTickClock = current.troops.isNotEmpty() ||
+                    current.liveConnectionState is LiveConnectionState.Connected
+                if (shouldTickClock) {
+                    secondAccumulator += dt
+                }
                 val addSecond = if (secondAccumulator >= 1f) {
                     secondAccumulator -= 1f
                     1
@@ -583,7 +669,6 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
 
                 val stepResult = stepBattleSimulation(current, dt)
 
-                // Low HP Burmese Warnings
                 if (!lowHpAnnouncedGirls && stepResult.girlsHp in 1..(current.baseMaxHp / 4)) {
                     lowHpAnnouncedGirls = true
                     audioEngine.announceBurmese("သတိ! မိန်းကလေးစခန်း ကျရှုံးခါနီးပါပြီ!", priority = true)
@@ -593,7 +678,6 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
                     audioEngine.announceBurmese("သတိ! ယောကျားလေးစခန်း ကျရှုံးခါနီးပါပြီ!", priority = true)
                 }
 
-                // Check Victory
                 val winner = when {
                     stepResult.girlsHp <= 0 -> Team.BOYS
                     stepResult.boysHp <= 0 -> Team.GIRLS
@@ -705,13 +789,16 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
         val spawnedParticles = state.particles.toMutableList()
         val spawnedTexts = state.floatingTexts.toMutableList()
 
-        // 1. Defensive Base Towers (Girls top @ 0.13, Boys bottom @ 0.87)
+        // Bases sit cleanly at y = 0.24 (Girls top) and y = 0.76 (Boys bottom)
+        val girlsBaseY = 0.24f
+        val boysBaseY = 0.76f
+
         girlsTowerCooldown = (girlsTowerCooldown - dt).coerceAtLeast(0f)
         boysTowerCooldown = (boysTowerCooldown - dt).coerceAtLeast(0f)
 
         if (girlsTowerCooldown <= 0f) {
             val intruder = mutableTroops
-                .filter { it.team == Team.BOYS && it.hp > 0 && it.y < 0.34f }
+                .filter { it.team == Team.BOYS && it.hp > 0 && it.y < 0.42f }
                 .minByOrNull { it.y }
             if (intruder != null) {
                 girlsTowerCooldown = 1.05f
@@ -719,7 +806,7 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
                     id = nextId(),
                     team = Team.GIRLS,
                     x = 0.5f,
-                    y = 0.13f,
+                    y = girlsBaseY,
                     targetX = intruder.x,
                     targetY = intruder.y,
                     damage = 38,
@@ -732,7 +819,7 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
 
         if (boysTowerCooldown <= 0f) {
             val intruder = mutableTroops
-                .filter { it.team == Team.GIRLS && it.hp > 0 && it.y > 0.66f }
+                .filter { it.team == Team.GIRLS && it.hp > 0 && it.y > 0.58f }
                 .maxByOrNull { it.y }
             if (intruder != null) {
                 boysTowerCooldown = 1.15f
@@ -740,7 +827,7 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
                     id = nextId(),
                     team = Team.BOYS,
                     x = 0.5f,
-                    y = 0.87f,
+                    y = boysBaseY,
                     targetX = intruder.x,
                     targetY = intruder.y,
                     damage = 42,
@@ -751,14 +838,13 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
 
-        // 2. Troop movement & targeting
         val troopDamageMap = HashMap<Long, Int>()
         val troopsUpdated = mutableListOf<TroopEntity>()
 
         for (troop in mutableTroops) {
             if (troop.hp <= 0) continue
 
-            val enemyBaseY = if (troop.team == Team.GIRLS) 0.87f else 0.13f
+            val enemyBaseY = if (troop.team == Team.GIRLS) boysBaseY else girlsBaseY
             val enemyBaseX = 0.5f
 
             val nearestEnemy = mutableTroops
@@ -768,7 +854,7 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
             val enemyDist = nearestEnemy?.let { hypot(it.x - troop.x, it.y - troop.y) } ?: Float.MAX_VALUE
             val baseDist = hypot(enemyBaseX - troop.x, enemyBaseY - troop.y)
 
-            val targetIsEnemy = nearestEnemy != null && enemyDist < 0.24f && enemyDist < baseDist
+            val targetIsEnemy = nearestEnemy != null && enemyDist < 0.22f && enemyDist < baseDist
             val targetX = if (targetIsEnemy) nearestEnemy!!.x else enemyBaseX
             val targetY = if (targetIsEnemy) nearestEnemy!!.y else enemyBaseY
             val distToTarget = if (targetIsEnemy) enemyDist else baseDist
@@ -781,7 +867,7 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
             if (distToTarget > troop.type.attackRange) {
                 val angle = atan2(targetY - troop.y, targetX - troop.x)
                 nextX = (troop.x + cos(angle) * troop.type.speedPerSec * dt).coerceIn(0.10f, 0.90f)
-                nextY = (troop.y + sin(angle) * troop.type.speedPerSec * dt).coerceIn(0.12f, 0.88f)
+                nextY = (troop.y + sin(angle) * troop.type.speedPerSec * dt).coerceIn(0.22f, 0.78f)
                 nextStride += dt * 10f
             } else if (nextTimer <= 0f) {
                 nextTimer = troop.type.attackCooldownSec
@@ -844,7 +930,6 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
             )
         }
 
-        // 3. Step projectiles & resolve hits
         val survivingProjectiles = mutableListOf<Projectile>()
         for (proj in newProjectiles) {
             val dx = proj.targetX - proj.x
@@ -854,7 +939,6 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
             val step = speed * dt
 
             if (dist <= step + 0.025f) {
-                // Impact!
                 val enemyHit = troopsUpdated
                     .filter { it.team != proj.team }
                     .minByOrNull { hypot(it.x - proj.targetX, it.y - proj.targetY) }
@@ -873,7 +957,7 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
                         color = Color.White,
                     )
                 } else {
-                    val targetBaseY = if (proj.team == Team.GIRLS) 0.87f else 0.13f
+                    val targetBaseY = if (proj.team == Team.GIRLS) boysBaseY else girlsBaseY
                     if (hypot(0.5f - proj.targetX, targetBaseY - proj.targetY) < 0.14f) {
                         if (proj.team == Team.GIRLS) {
                             boysHp = (boysHp - proj.damage).coerceAtLeast(0)
@@ -902,7 +986,6 @@ class BattleViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
 
-        // 4. Apply accumulated troop damage & death sparks
         val finalTroops = mutableListOf<TroopEntity>()
         for (t in troopsUpdated) {
             val dmg = troopDamageMap[t.id] ?: 0

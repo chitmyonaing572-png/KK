@@ -48,4 +48,12 @@ class ExampleUnitTest {
         assertTrue(defaults.voiceVolume in 0f..1f)
         assertEquals(0, defaults.selectedTrackIndex)
     }
+
+    @Test
+    fun `tiktok gift mapping handles rose, heart, lion, and crown`() {
+        assertEquals(GiftType.ROSE, com.example.live.TikTokLiveConnector.mapTikTokGift("Rose", 1))
+        assertEquals(GiftType.HEART, com.example.live.TikTokLiveConnector.mapTikTokGift("Finger Heart", 5))
+        assertEquals(GiftType.LION, com.example.live.TikTokLiveConnector.mapTikTokGift("Lion", 500))
+        assertEquals(GiftType.CROWN, com.example.live.TikTokLiveConnector.mapTikTokGift("TikTok Universe", 44999))
+    }
 }

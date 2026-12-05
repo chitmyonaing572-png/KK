@@ -36,7 +36,6 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,11 +44,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.live.LiveConnectionState
 import com.example.model.GiftRuleConfig
 import com.example.model.GiftType
 import com.example.model.LiveChatMessage
@@ -68,6 +70,7 @@ import com.example.ui.theme.MyanmarFontFamily
 import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.VictoryEmerald
 import com.example.ui.viewmodel.BattleUiState
 
 @Composable
@@ -84,82 +87,97 @@ fun TopLiveBattleHud(
 ) {
     val activeTrack = MyanmarCopyrightFreeTracks[uiState.audioSettings.selectedTrackIndex.coerceIn(0, 4)]
 
+    val (badgeText, badgeColor, handleLabel) = when (val conn = uiState.liveConnectionState) {
+        is LiveConnectionState.Connected -> Triple("LIVE", Color(0xFFEF4444), conn.target)
+        is LiveConnectionState.Connecting -> Triple("SYNC", RoyalGold, conn.target)
+        is LiveConnectionState.Offline -> Triple("OFF", Color(0xFF64748B), uiState.tiktokHandle.ifBlank { "Offline" })
+        is LiveConnectionState.Error -> Triple("ERR", Color(0xFFFB7185), "ချိတ်မရပါ")
+        LiveConnectionState.Disconnected -> Triple(
+            "TT",
+            Color(0xFF475569),
+            uiState.tiktokHandle.ifBlank { "Live ချိတ်ရန်" },
+        )
+    }
+
     Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
-        // Row 1: TikTok Live Info Pill + Quick Streamer Action Chips
+        // Row 1: Compact, small LIVE pill on left + Non-overlapping compact action circles on right
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            // Streamer Live Pill
+            // Compact Small Live Pill (uses weight(1f, fill = false) so it never overlaps right buttons!)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(ArenaVoid.copy(alpha = 0.78f))
-                    .border(1.dp, ArenaCardBorder, RoundedCornerShape(20.dp))
+                    .weight(1f, fill = false)
+                    .padding(end = 6.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ArenaVoid.copy(alpha = 0.80f))
+                    .border(1.dp, ArenaCardBorder, RoundedCornerShape(14.dp))
                     .clickable { onOpenStreamSheet() }
-                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
                     .testTag("live_status_pill"),
             ) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFFEF4444))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(badgeColor)
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
                 ) {
                     Text(
-                        text = "LIVE",
+                        text = badgeText,
                         color = Color.White,
-                        fontSize = 10.sp,
+                        fontSize = 8.sp,
                         fontWeight = FontWeight.ExtraBold,
                     )
                 }
                 Text(
-                    text = uiState.tiktokHandle,
+                    text = handleLabel,
                     color = TextPrimary,
-                    fontSize = 11.sp,
+                    fontFamily = MyanmarFontFamily,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 92.dp),
+                    modifier = Modifier.widthIn(max = 88.dp),
                 )
                 Icon(
                     imageVector = Icons.Rounded.RemoveRedEye,
-                    contentDescription = "Viewers",
-                    tint = TextSecondary,
-                    modifier = Modifier.size(13.dp),
+                    contentDescription = "Real Viewers",
+                    tint = if (uiState.viewerCount > 0) VictoryEmerald else TextSecondary,
+                    modifier = Modifier.size(11.dp),
                 )
                 Text(
                     text = "${uiState.viewerCount}",
                     color = TextSecondary,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                 )
                 Icon(
                     imageVector = Icons.Rounded.Favorite,
-                    contentDescription = "Likes",
+                    contentDescription = "Real Likes",
                     tint = GirlsPrimary,
-                    modifier = Modifier.size(13.dp),
+                    modifier = Modifier.size(11.dp),
                 )
                 Text(
-                    text = "${uiState.likeCount / 1000}K",
+                    text = formatCompactCount(uiState.likeCount),
                     color = GirlsBright,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                 )
             }
 
-            // Quick Action Buttons (Camera, Audio/Music, Rules, Clean Mode)
+            // Cleanly spaced top-right action buttons (zero overlapping!)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 QuickCircleAction(
                     icon = if (uiState.isCameraEnabled) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff,
@@ -171,7 +189,7 @@ fun TopLiveBattleHud(
                 )
                 QuickCircleAction(
                     icon = if (uiState.audioSettings.isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
-                    contentDescription = "Mute or Open Audio",
+                    contentDescription = "Mute or Unmute Audio",
                     tint = if (uiState.audioSettings.isMuted) Color(0xFFFB7185) else RoyalGold,
                     active = !uiState.audioSettings.isMuted,
                     onClick = onToggleMute,
@@ -198,18 +216,17 @@ fun TopLiveBattleHud(
             }
         }
 
-        // Row 2: Girls vs Boys Clash Health & Win Scoreboard
+        // Row 2: Compact Girls vs Boys Clash Health & Win Scoreboard
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(ArenaVoid.copy(alpha = 0.80f))
-                .border(1.dp, RoyalGold.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-                .padding(horizontal = 10.dp, vertical = 7.dp),
+                .clip(RoundedCornerShape(14.dp))
+                .background(ArenaVoid.copy(alpha = 0.82f))
+                .border(1.dp, RoyalGold.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                .padding(horizontal = 8.dp, vertical = 5.dp),
         ) {
-            // Girls Side
             Column(modifier = Modifier.weight(1f)) {
                 Row(
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -220,52 +237,50 @@ fun TopLiveBattleHud(
                         color = GirlsBright,
                         fontFamily = MyanmarFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = "${uiState.girlsBaseHp}",
                         color = TextPrimary,
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(2.dp))
                 LinearProgressIndicator(
                     progress = { (uiState.girlsBaseHp.toFloat() / uiState.baseMaxHp.coerceAtLeast(1)).coerceIn(0f, 1f) },
                     color = GirlsPrimary,
                     trackColor = GirlsPrimary.copy(alpha = 0.22f),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(7.dp)
-                        .clip(RoundedCornerShape(4.dp)),
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)),
                 )
             }
 
-            // Center Round Badge
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .background(ArenaSurfaceElevated)
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
             ) {
                 Text(
                     text = "R${uiState.roundNumber}",
                     color = RoyalGold,
                     fontFamily = CinzelFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                 )
                 Text(
                     text = "${uiState.roundSecondsElapsed}s",
                     color = TextSecondary,
-                    fontSize = 9.sp,
+                    fontSize = 8.sp,
                 )
             }
 
-            // Boys Side
             Column(modifier = Modifier.weight(1f)) {
                 Row(
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -274,7 +289,7 @@ fun TopLiveBattleHud(
                     Text(
                         text = "${uiState.boysBaseHp}",
                         color = TextPrimary,
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
@@ -282,20 +297,20 @@ fun TopLiveBattleHud(
                         color = BoysBright,
                         fontFamily = MyanmarFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(2.dp))
                 LinearProgressIndicator(
                     progress = { (uiState.boysBaseHp.toFloat() / uiState.baseMaxHp.coerceAtLeast(1)).coerceIn(0f, 1f) },
                     color = BoysPrimary,
                     trackColor = BoysPrimary.copy(alpha = 0.22f),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(7.dp)
-                        .clip(RoundedCornerShape(4.dp)),
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)),
                 )
             }
         }
@@ -304,41 +319,43 @@ fun TopLiveBattleHud(
         if (!uiState.isCleanStreamMode) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(ArenaVoid.copy(alpha = 0.72f))
-                    .border(1.dp, ArenaCardBorder, RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(ArenaVoid.copy(alpha = 0.74f))
+                    .border(1.dp, ArenaCardBorder, RoundedCornerShape(12.dp))
                     .clickable { onOpenAudioSheet() }
-                    .padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp)
+                    .padding(start = 8.dp, end = 4.dp, top = 2.dp, bottom = 2.dp)
                     .testTag("music_pill_button"),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.MusicNote,
                     contentDescription = "Music Track",
                     tint = RoyalGold,
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier.size(13.dp),
                 )
                 Text(
                     text = "${activeTrack.index + 1}/5: ${activeTrack.titleMm}",
                     color = TextPrimary,
                     fontFamily = MyanmarFontFamily,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 220.dp),
+                    modifier = Modifier.widthIn(max = 200.dp),
                 )
-                IconButton(
-                    onClick = onNextTrack,
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onNextTrack)
                         .testTag("next_track_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = "Next Myanmar Track",
                         tint = RoyalGold,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(16.dp),
                     )
                 }
             }
@@ -346,35 +363,44 @@ fun TopLiveBattleHud(
     }
 }
 
+private fun formatCompactCount(count: Long): String {
+    return when {
+        count >= 1_000_000 -> String.format("%.1fM", count / 1_000_000f)
+        count >= 1_000 -> String.format("%.1fK", count / 1_000f)
+        else -> count.toString()
+    }
+}
+
 @Composable
 private fun QuickCircleAction(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     contentDescription: String,
     tint: Color,
     active: Boolean,
     onClick: () -> Unit,
     tag: String,
 ) {
-    IconButton(
-        onClick = onClick,
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(38.dp)
+            .size(34.dp)
             .clip(CircleShape)
             .background(
-                if (active) tint.copy(alpha = 0.22f) else ArenaVoid.copy(alpha = 0.78f),
+                if (active) tint.copy(alpha = 0.24f) else ArenaVoid.copy(alpha = 0.80f),
             )
             .border(
                 width = 1.dp,
-                color = if (active) tint.copy(alpha = 0.75f) else ArenaCardBorder,
+                color = if (active) tint.copy(alpha = 0.78f) else ArenaCardBorder,
                 shape = CircleShape,
             )
+            .clickable(role = Role.Button, onClick = onClick)
             .testTag(tag),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = tint,
-            modifier = Modifier.size(19.dp),
+            modifier = Modifier.size(17.dp),
         )
     }
 }
@@ -384,36 +410,38 @@ fun LiveChatOverlayFeed(
     messages: List<LiveChatMessage>,
     modifier: Modifier = Modifier,
 ) {
+    if (messages.isEmpty()) return
+
     LazyColumn(
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
         reverseLayout = true,
         modifier = modifier
-            .widthIn(max = 248.dp)
-            .height(116.dp),
+            .widthIn(max = 178.dp)
+            .height(92.dp),
     ) {
         items(messages.reversed(), key = { it.id }) { msg ->
             val badgeColor = msg.team?.primaryColor ?: RoyalGold
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .background(
-                        if (msg.isGift) badgeColor.copy(alpha = 0.28f) else ArenaVoid.copy(alpha = 0.62f),
+                        if (msg.isGift) badgeColor.copy(alpha = 0.30f) else ArenaVoid.copy(alpha = 0.62f),
                     )
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
             ) {
                 Text(
                     text = "${msg.sender}: ",
                     color = badgeColor,
                     fontFamily = MyanmarFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 10.sp,
+                    fontSize = 9.sp,
                 )
                 Text(
                     text = msg.message,
                     color = TextPrimary,
                     fontFamily = MyanmarFontFamily,
-                    fontSize = 10.sp,
+                    fontSize = 9.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -435,7 +463,7 @@ fun BottomGiftControlDeck(
     if (isCleanStreamMode) return
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = modifier
             .fillMaxWidth()
             .background(
@@ -448,15 +476,14 @@ fun BottomGiftControlDeck(
                 ),
             )
             .navigationBarsPadding()
-            .padding(top = 10.dp, bottom = 8.dp),
+            .padding(top = 8.dp, bottom = 6.dp),
     ) {
-        // Team Selector Row + Audio Shortcut
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = 10.dp),
         ) {
             TeamSelectorPill(
                 team = Team.GIRLS,
@@ -474,27 +501,28 @@ fun BottomGiftControlDeck(
                     .weight(1f)
                     .testTag("select_team_boys"),
             )
-            IconButton(
-                onClick = onOpenAudioSheet,
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(ArenaSurfaceElevated)
-                    .border(1.dp, RoyalGold.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                    .border(1.dp, RoyalGold.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Button, onClick = onOpenAudioSheet)
                     .testTag("open_audio_mixer_button"),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.AutoAwesome,
                     contentDescription = "Audio & Tracks",
                     tint = RoyalGold,
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
 
-        // Scrollable Gift Launcher Row (Tap any gift to spawn troops & screen-wide VFX!)
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
             items(GiftType.entries) { gift ->
@@ -523,19 +551,19 @@ private fun TeamSelectorPill(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .height(44.dp)
+            .clip(RoundedCornerShape(12.dp))
             .background(bg)
-            .border(if (selected) 2.dp else 1.dp, border, RoundedCornerShape(14.dp))
+            .border(if (selected) 2.dp else 1.dp, border, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 8.dp),
     ) {
         Text(
             text = if (team == Team.GIRLS) "🌸 မိန်းကလေးစခန်း" else "⚔️ ယောကျားလေးစခန်း",
             color = if (selected) Color.White else TextSecondary,
             fontFamily = MyanmarFontFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
+            fontSize = 11.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -553,9 +581,9 @@ private fun GiftLaunchCard(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
         modifier = Modifier
-            .width(86.dp)
-            .height(78.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .width(80.dp)
+            .height(70.dp)
+            .clip(RoundedCornerShape(14.dp))
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
@@ -564,25 +592,25 @@ private fun GiftLaunchCard(
                     ),
                 ),
             )
-            .border(1.2.dp, gift.accentColor.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
+            .border(1.2.dp, gift.accentColor.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 6.dp)
+            .padding(horizontal = 5.dp, vertical = 4.dp)
             .testTag("gift_card_${gift.id}"),
     ) {
-        Text(text = gift.emoji, fontSize = 24.sp)
+        Text(text = gift.emoji, fontSize = 22.sp)
         Text(
             text = gift.labelMm,
             color = TextPrimary,
             fontFamily = MyanmarFontFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 10.sp,
+            fontSize = 9.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = "${rule.troopType.emoji} x${rule.spawnCount}",
             color = RoyalGold,
-            fontSize = 10.sp,
+            fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
         )
     }

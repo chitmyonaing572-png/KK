@@ -22,8 +22,9 @@ private val Context.clashLiveDataStore: DataStore<Preferences> by preferencesDat
 
 data class PersistedLiveConfig(
     val audioSettings: AudioSettings = AudioSettings(),
-    val tiktokHandle: String = "@shwe_clash_live",
-    val autoLiveEnabled: Boolean = true,
+    val tiktokHandle: String = "",
+    val bridgeWsUrl: String = "",
+    val autoLiveEnabled: Boolean = false,
     val baseMaxHp: Int = 3000,
     val giftRules: Map<GiftType, GiftRuleConfig> = GiftType.entries.associateWith {
         GiftRuleConfig(it.defaultTroop, it.defaultCount)
@@ -40,6 +41,7 @@ class SettingsRepository(private val context: Context) {
         val SFX_VOLUME = floatPreferencesKey("sfx_volume")
         val VOICE_VOLUME = floatPreferencesKey("voice_volume")
         val TIKTOK_HANDLE = stringPreferencesKey("tiktok_handle")
+        val BRIDGE_WS_URL = stringPreferencesKey("bridge_ws_url")
         val AUTO_LIVE = booleanPreferencesKey("auto_live")
         val BASE_MAX_HP = intPreferencesKey("base_max_hp")
 
@@ -63,8 +65,9 @@ class SettingsRepository(private val context: Context) {
                 sfxVolume = (prefs[Keys.SFX_VOLUME] ?: 0.85f).coerceIn(0f, 1f),
                 voiceVolume = (prefs[Keys.VOICE_VOLUME] ?: 0.90f).coerceIn(0f, 1f),
             ),
-            tiktokHandle = prefs[Keys.TIKTOK_HANDLE] ?: "@shwe_clash_live",
-            autoLiveEnabled = prefs[Keys.AUTO_LIVE] ?: true,
+            tiktokHandle = prefs[Keys.TIKTOK_HANDLE] ?: "",
+            bridgeWsUrl = prefs[Keys.BRIDGE_WS_URL] ?: "",
+            autoLiveEnabled = prefs[Keys.AUTO_LIVE] ?: false,
             baseMaxHp = (prefs[Keys.BASE_MAX_HP] ?: 3000).coerceIn(1500, 10000),
             giftRules = rules,
         )
@@ -81,9 +84,15 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
-    suspend fun updateStreamConfig(tiktokHandle: String, autoLiveEnabled: Boolean, baseMaxHp: Int) {
+    suspend fun updateStreamConfig(
+        tiktokHandle: String,
+        bridgeWsUrl: String,
+        autoLiveEnabled: Boolean,
+        baseMaxHp: Int,
+    ) {
         context.clashLiveDataStore.edit { prefs ->
-            prefs[Keys.TIKTOK_HANDLE] = tiktokHandle.ifBlank { "@shwe_clash_live" }
+            prefs[Keys.TIKTOK_HANDLE] = tiktokHandle.trim()
+            prefs[Keys.BRIDGE_WS_URL] = bridgeWsUrl.trim()
             prefs[Keys.AUTO_LIVE] = autoLiveEnabled
             prefs[Keys.BASE_MAX_HP] = baseMaxHp.coerceIn(1500, 10000)
         }

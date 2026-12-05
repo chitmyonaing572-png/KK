@@ -17,11 +17,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -29,7 +33,6 @@ import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
@@ -69,6 +72,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.live.LiveConnectionState
 import com.example.model.AudioSettings
 import com.example.model.GiftRuleConfig
 import com.example.model.GiftType
@@ -79,6 +83,7 @@ import com.example.ui.theme.ArenaSurface
 import com.example.ui.theme.ArenaSurfaceElevated
 import com.example.ui.theme.ArenaVoid
 import com.example.ui.theme.BoysPrimary
+import com.example.ui.theme.DangerCrimson
 import com.example.ui.theme.GirlsPrimary
 import com.example.ui.theme.MyanmarFontFamily
 import com.example.ui.theme.RoyalGold
@@ -101,7 +106,8 @@ fun LiveControlsBottomSheet(
     onTestBurmeseVoice: () -> Unit,
     onUpdateGiftRule: (GiftType, TroopType, Int) -> Unit,
     onResetGiftRules: () -> Unit,
-    onUpdateStreamConfig: (String, Boolean, Int) -> Unit,
+    onUpdateStreamConfig: (String, String, Boolean, Int, Boolean) -> Unit,
+    onDisconnectLive: () -> Unit,
     onToggleCleanMode: () -> Unit,
     onResetRound: () -> Unit,
 ) {
@@ -162,7 +168,7 @@ fun LiveControlsBottomSheet(
                     onClick = { selectedTab = 2 },
                     text = {
                         Text(
-                            text = "📡 Live Setup",
+                            text = "📡 TikTok Live ချိတ်ရန်",
                             fontFamily = MyanmarFontFamily,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
@@ -187,6 +193,7 @@ fun LiveControlsBottomSheet(
                 else -> StreamSetupTab(
                     uiState = uiState,
                     onUpdateStreamConfig = onUpdateStreamConfig,
+                    onDisconnectLive = onDisconnectLive,
                     onToggleCleanMode = onToggleCleanMode,
                     onResetRound = {
                         onResetRound()
@@ -249,7 +256,6 @@ private fun AudioAndMusicTab(
             }
         }
 
-        // 5 Copyright-Free Myanmar Tracks
         items(MyanmarCopyrightFreeTracks) { track ->
             val selected = track.index == audio.selectedTrackIndex
             Row(
@@ -319,7 +325,6 @@ private fun AudioAndMusicTab(
             }
         }
 
-        // Volume Sliders (Music, SFX, Burmese Voice)
         item {
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -447,9 +452,9 @@ private fun GiftRulesTab(
                         color = RoyalGold,
                     )
                     Text(
-                        text = "ပန်း / လက်ဆောင်တစ်ခုချင်းစီအတွက် စိတ်ကြိုက်ပြင်ဆင်နိုင်ပါသည်",
+                        text = "Viewer များ Chat တွင် g (မိန်းကလေး) / b (ယောကျားလေး) ရိုက်ပြီး ပန်းပေးနိုင်ပါသည်",
                         fontFamily = MyanmarFontFamily,
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         color = TextSecondary,
                     )
                 }
@@ -560,32 +565,59 @@ private fun GiftRulesTab(
 @Composable
 private fun StreamSetupTab(
     uiState: BattleUiState,
-    onUpdateStreamConfig: (String, Boolean, Int) -> Unit,
+    onUpdateStreamConfig: (String, String, Boolean, Int, Boolean) -> Unit,
+    onDisconnectLive: () -> Unit,
     onToggleCleanMode: () -> Unit,
     onResetRound: () -> Unit,
 ) {
     var handleInput by remember(uiState.tiktokHandle) { mutableStateOf(uiState.tiktokHandle) }
-    var autoLive by remember(uiState.autoLiveEnabled) { mutableStateOf(uiState.autoLiveEnabled) }
+    var bridgeInput by remember(uiState.bridgeWsUrl) { mutableStateOf(uiState.bridgeWsUrl) }
+    var autoDemo by remember(uiState.autoLiveEnabled) { mutableStateOf(uiState.autoLiveEnabled) }
     var maxHpSlider by remember(uiState.baseMaxHp) { mutableIntStateOf(uiState.baseMaxHp) }
 
+    val (statusText, statusColor) = when (val s = uiState.liveConnectionState) {
+        is LiveConnectionState.Connected -> "ချိတ်ဆက်ပြီး: ${s.target} (${s.modeLabel}) ✓" to VictoryEmerald
+        is LiveConnectionState.Connecting -> "${s.target} သို့ ချိတ်ဆက်နေသည်..." to RoyalGold
+        is LiveConnectionState.Offline -> s.reasonMm to TextSecondary
+        is LiveConnectionState.Error -> s.reasonMm to DangerCrimson
+        LiveConnectionState.Disconnected -> "TikTok Live မချိတ်ဆက်ရသေးပါ (အကောင့်နာမည်ထည့်ပြီး ချိတ်ဆက်ပါ)" to TextMuted
+    }
+
     Column(
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(16.dp),
     ) {
         Text(
-            text = "TikTok Live Streamer Settings",
+            text = "TikTok Live အစစ်နှင့် ချိတ်ဆက်ရန်",
             fontFamily = MyanmarFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 15.sp,
             color = RoyalGold,
         )
 
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(statusColor.copy(alpha = 0.14f))
+                .border(1.dp, statusColor.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                .padding(10.dp),
+        ) {
+            Text(
+                text = statusText,
+                color = statusColor,
+                fontFamily = MyanmarFontFamily,
+                fontSize = 12.sp,
+            )
+        }
+
         OutlinedTextField(
             value = handleInput,
             onValueChange = { handleInput = it },
-            label = { Text("TikTok Live @Username", fontFamily = MyanmarFontFamily) },
+            label = { Text("TikTok @Username (ဥပမာ @chitkoko92338)", fontFamily = MyanmarFontFamily, fontSize = 12.sp) },
             singleLine = true,
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = RoyalGold,
@@ -597,6 +629,59 @@ private fun StreamSetupTab(
                 .testTag("tiktok_handle_input"),
         )
 
+        OutlinedTextField(
+            value = bridgeInput,
+            onValueChange = { bridgeInput = it },
+            label = { Text("TikFinity / Bridge WS URL (ချန်လှပ်နိုင်သည်)", fontFamily = MyanmarFontFamily, fontSize = 12.sp) },
+            placeholder = { Text("ws://192.168.1.10:21213/", fontSize = 12.sp) },
+            singleLine = true,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = BoysPrimary,
+                unfocusedBorderColor = ArenaCardBorder,
+                focusedLabelColor = BoysPrimary,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("bridge_ws_input"),
+        )
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Button(
+                onClick = {
+                    onUpdateStreamConfig(handleInput, bridgeInput, autoDemo, maxHpSlider, true)
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = VictoryEmerald, contentColor = ArenaVoid),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("connect_live_button"),
+            ) {
+                Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Live ချိတ်ဆက်မည်", fontFamily = MyanmarFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+
+            if (uiState.liveConnectionState is LiveConnectionState.Connected ||
+                uiState.liveConnectionState is LiveConnectionState.Connecting
+            ) {
+                OutlinedButton(
+                    onClick = onDisconnectLive,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("disconnect_live_button"),
+                ) {
+                    Icon(Icons.Rounded.LinkOff, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("ဖြုတ်မည်", fontFamily = MyanmarFontFamily, fontSize = 12.sp)
+                }
+            }
+        }
+
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -604,29 +689,30 @@ private fun StreamSetupTab(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(ArenaSurfaceElevated)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Auto-Live Viewer Simulator",
+                    text = "စမ်းသပ်မုဒ် (Demo Auto-Gift)",
+                    fontFamily = MyanmarFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
                     color = TextPrimary,
                 )
                 Text(
-                    text = "Viewer များ အလိုအလျောက် Gift နှင့် Chat ပို့ပေးမည်",
+                    text = "ပိတ်ထားပါက TikTok Live Viewer ပန်းပေးမှသာ တပ်ထွက်မည်",
                     fontFamily = MyanmarFontFamily,
                     fontSize = 11.sp,
                     color = TextSecondary,
                 )
             }
             Switch(
-                checked = autoLive,
+                checked = autoDemo,
                 onCheckedChange = {
-                    autoLive = it
-                    onUpdateStreamConfig(handleInput, autoLive, maxHpSlider)
+                    autoDemo = it
+                    onUpdateStreamConfig(handleInput, bridgeInput, autoDemo, maxHpSlider, false)
                 },
-                colors = SwitchDefaults.colors(checkedThumbColor = ArenaVoid, checkedTrackColor = VictoryEmerald),
+                colors = SwitchDefaults.colors(checkedThumbColor = ArenaVoid, checkedTrackColor = RoyalGold),
                 modifier = Modifier.testTag("auto_live_switch"),
             )
         }
@@ -638,7 +724,7 @@ private fun StreamSetupTab(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(ArenaSurfaceElevated)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -648,7 +734,7 @@ private fun StreamSetupTab(
                     color = TextPrimary,
                 )
                 Text(
-                    text = "Screen Record / Live လွှင့်ရန် ခလုတ်များကို ခေတ္တဖျောက်ထားမည်",
+                    text = "Live လွှင့်ရန် အောက်ခြေခလုတ်များကို ဖျောက်ထားမည်",
                     fontFamily = MyanmarFontFamily,
                     fontSize = 11.sp,
                     color = TextSecondary,
@@ -667,14 +753,14 @@ private fun StreamSetupTab(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(ArenaSurfaceElevated)
-                .padding(14.dp),
+                .padding(12.dp),
         ) {
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("စခန်း HP အမြင့်ဆုံး (Base Max HP)", fontFamily = MyanmarFontFamily, fontSize = 13.sp)
-                Text("$maxHpSlider HP", fontWeight = FontWeight.Bold, color = RoyalGold)
+                Text("စခန်း HP အမြင့်ဆုံး (Base Max HP)", fontFamily = MyanmarFontFamily, fontSize = 12.sp)
+                Text("$maxHpSlider HP", fontWeight = FontWeight.Bold, color = RoyalGold, fontSize = 12.sp)
             }
             Slider(
                 value = maxHpSlider.toFloat(),
@@ -684,35 +770,17 @@ private fun StreamSetupTab(
             )
         }
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxWidth(),
+        OutlinedButton(
+            onClick = onResetRound,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .testTag("reset_round_button"),
         ) {
-            Button(
-                onClick = { onUpdateStreamConfig(handleInput, autoLive, maxHpSlider) },
-                colors = ButtonDefaults.buttonColors(containerColor = RoyalGold, contentColor = ArenaVoid),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .testTag("save_stream_config_button"),
-            ) {
-                Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("သိမ်းဆည်းမည်", fontFamily = MyanmarFontFamily, fontWeight = FontWeight.Bold)
-            }
-
-            OutlinedButton(
-                onClick = onResetRound,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("reset_round_button"),
-            ) {
-                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("ပွဲသစ်စမည်", fontFamily = MyanmarFontFamily)
-            }
+            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("ပွဲသစ် ပြန်စမည်", fontFamily = MyanmarFontFamily)
         }
     }
 }

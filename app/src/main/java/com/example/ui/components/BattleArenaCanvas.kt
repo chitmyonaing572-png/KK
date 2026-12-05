@@ -45,7 +45,6 @@ import com.example.ui.theme.BoysPrimary
 import com.example.ui.theme.GirlsBright
 import com.example.ui.theme.GirlsPrimary
 import com.example.ui.theme.MyanmarFontFamily
-import com.example.ui.theme.RoyalGold
 import com.example.ui.viewmodel.BattleUiState
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -83,8 +82,9 @@ fun BattleArenaCanvas(
             .offset { IntOffset(shakeX, shakeY) }
             .background(ArenaVoid),
     ) {
-        val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val heightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val baseSizeDp = 82.dp
+        val baseHalfPx = with(density) { (baseSizeDp / 2).toPx() }
 
         // 1. Pre-bundled Top-Down Battle Arena Art
         Image(
@@ -100,36 +100,40 @@ fun BattleArenaCanvas(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to ArenaVoid.copy(alpha = 0.62f),
-                        0.22f to Color.Transparent,
-                        0.78f to Color.Transparent,
-                        1.0f to ArenaVoid.copy(alpha = 0.72f),
+                        0.0f to ArenaVoid.copy(alpha = 0.65f),
+                        0.20f to Color.Transparent,
+                        0.76f to Color.Transparent,
+                        1.0f to ArenaVoid.copy(alpha = 0.78f),
                     ),
                 ),
         )
 
-        // 2. Top Citadel: Girls' Base (မိန်းကလေးစခန်း)
+        // 2. Top Citadel: Girls' Base centered cleanly at y = 0.24f (below Top HUD)
         val girlsHpRatio = (uiState.girlsBaseHp.toFloat() / uiState.baseMaxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
+        val girlsTopPx = (heightPx * 0.24f - baseHalfPx).roundToInt().coerceAtLeast(0)
         BaseFortressNode(
             team = Team.GIRLS,
             drawableRes = R.drawable.img_girls_citadel,
             hpRatio = girlsHpRatio,
             hitFlash = uiState.girlsBaseHitFlash,
+            baseSize = baseSizeDp,
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = with(density) { (heightPx * 0.11f).toDp() }),
+                .offset { IntOffset(0, girlsTopPx) },
         )
 
-        // 3. Bottom Citadel: Boys' Base (ယောကျားလေးစခန်း)
+        // 3. Bottom Citadel: Boys' Base centered cleanly at y = 0.76f (above Bottom Controls)
         val boysHpRatio = (uiState.boysBaseHp.toFloat() / uiState.baseMaxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
+        val boysTopPx = (heightPx * 0.76f - baseHalfPx - with(density) { 18.dp.toPx() }).roundToInt().coerceAtLeast(0)
         BaseFortressNode(
             team = Team.BOYS,
             drawableRes = R.drawable.img_boys_fortress,
             hpRatio = boysHpRatio,
             hitFlash = uiState.boysBaseHitFlash,
+            baseSize = baseSizeDp,
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = with(density) { (heightPx * 0.14f).toDp() }),
+                .align(Alignment.TopCenter)
+                .offset { IntOffset(0, boysTopPx) },
         )
 
         // 4. Real-Time Troops, Projectiles, Shockwaves, Particles & Floating Combat Text
@@ -137,7 +141,6 @@ fun BattleArenaCanvas(
             val w = size.width
             val h = size.height
 
-            // Shockwave rings
             uiState.shockwaves.forEach { ring ->
                 drawCircle(
                     color = ring.color.copy(alpha = ring.alpha * 0.78f),
@@ -147,21 +150,18 @@ fun BattleArenaCanvas(
                 )
             }
 
-            // Troops
             uiState.troops.forEach { troop ->
                 val cx = troop.x * w
                 val bob = sin(troop.stridePhase) * 3.dp.toPx()
                 val cy = troop.y * h + bob
-                val baseRadius = 15.dp.toPx() * troop.type.radiusScale
+                val baseRadius = 14.dp.toPx() * troop.type.radiusScale
 
-                // Ground shadow
                 drawOval(
                     color = Color.Black.copy(alpha = 0.45f),
                     topLeft = Offset(cx - baseRadius * 0.85f, cy + baseRadius * 0.45f),
                     size = Size(baseRadius * 1.7f, baseRadius * 0.7f),
                 )
 
-                // Team aura ring
                 val auraColor = if (troop.hitFlash > 0.1f) Color.White else troop.team.primaryColor
                 drawCircle(
                     color = auraColor.copy(alpha = 0.35f),
@@ -172,7 +172,7 @@ fun BattleArenaCanvas(
                     color = if (troop.hitFlash > 0.1f) Color.White else troop.team.primaryColor,
                     radius = baseRadius,
                     center = Offset(cx, cy),
-                    style = Stroke(width = 2.5.dp.toPx()),
+                    style = Stroke(width = 2.2.dp.toPx()),
                 )
                 drawCircle(
                     color = ArenaVoid.copy(alpha = 0.86f),
@@ -180,8 +180,7 @@ fun BattleArenaCanvas(
                     center = Offset(cx, cy),
                 )
 
-                // Emoji icon centered
-                emojiPaint.textSize = (15.sp.toPx() * troop.type.radiusScale).coerceAtLeast(13.sp.toPx())
+                emojiPaint.textSize = (14.sp.toPx() * troop.type.radiusScale).coerceAtLeast(12.sp.toPx())
                 val baselineOffset = (emojiPaint.descent() + emojiPaint.ascent()) / 2f
                 drawContext.canvas.nativeCanvas.drawText(
                     troop.type.emoji,
@@ -190,12 +189,11 @@ fun BattleArenaCanvas(
                     emojiPaint,
                 )
 
-                // Micro HP Bar above troop
                 val hpPct = (troop.hp.toFloat() / troop.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
                 val barW = baseRadius * 1.9f
-                val barH = 4.dp.toPx()
+                val barH = 3.5.dp.toPx()
                 val barLeft = cx - barW / 2f
-                val barTop = cy - baseRadius - 8.dp.toPx()
+                val barTop = cy - baseRadius - 7.dp.toPx()
                 drawRoundRect(
                     color = Color.Black.copy(alpha = 0.7f),
                     topLeft = Offset(barLeft, barTop),
@@ -210,11 +208,10 @@ fun BattleArenaCanvas(
                 )
             }
 
-            // Flying Projectiles
             uiState.projectiles.forEach { proj ->
                 val px = proj.x * w
                 val py = proj.y * h
-                val radius = if (proj.isCannonBall) 6.5.dp.toPx() else 4.dp.toPx()
+                val radius = if (proj.isCannonBall) 6.dp.toPx() else 3.8.dp.toPx()
                 drawCircle(
                     color = proj.color.copy(alpha = 0.40f),
                     radius = radius * 1.9f,
@@ -227,12 +224,11 @@ fun BattleArenaCanvas(
                 )
             }
 
-            // VFX Particles (Gift bursts, battle sparks, victory confetti)
             uiState.particles.forEach { p ->
                 val px = p.x * w
                 val py = p.y * h
                 if (p.symbol != null) {
-                    emojiPaint.textSize = (p.radius * 2.6f).coerceIn(14f, 44f)
+                    emojiPaint.textSize = (p.radius * 2.5f).coerceIn(14f, 40f)
                     emojiPaint.alpha = (p.alpha * 255).toInt().coerceIn(0, 255)
                     drawContext.canvas.nativeCanvas.drawText(p.symbol, px, py, emojiPaint)
                     emojiPaint.alpha = 255
@@ -245,9 +241,8 @@ fun BattleArenaCanvas(
                 }
             }
 
-            // Floating Damage / Heal Numbers
             uiState.floatingTexts.forEach { ft ->
-                dmgPaint.textSize = if (ft.isLarge) 18.sp.toPx() else 13.sp.toPx()
+                dmgPaint.textSize = if (ft.isLarge) 17.sp.toPx() else 12.sp.toPx()
                 dmgPaint.color = ft.color.copy(alpha = ft.life.coerceIn(0f, 1f)).toArgb()
                 dmgPaint.setShadowLayer(4f, 0f, 2f, android.graphics.Color.BLACK)
                 drawContext.canvas.nativeCanvas.drawText(
@@ -267,6 +262,7 @@ private fun BaseFortressNode(
     drawableRes: Int,
     hpRatio: Float,
     hitFlash: Float,
+    baseSize: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier,
 ) {
     val borderColor = if (hitFlash > 0.15f) Color.White else team.primaryColor
@@ -280,7 +276,7 @@ private fun BaseFortressNode(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(96.dp)
+                .size(baseSize)
                 .clip(CircleShape)
                 .background(
                     Brush.radialGradient(
@@ -295,7 +291,7 @@ private fun BaseFortressNode(
                     color = borderColor,
                     shape = CircleShape,
                 )
-                .padding(5.dp),
+                .padding(4.dp),
         ) {
             Image(
                 painter = painterResource(id = drawableRes),
@@ -321,13 +317,13 @@ private fun BaseFortressNode(
             color = brightColor,
             fontFamily = MyanmarFontFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 11.sp,
+            fontSize = 10.sp,
             modifier = Modifier
-                .padding(top = 3.dp)
+                .padding(top = 2.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(ArenaVoid.copy(alpha = 0.82f))
+                .background(ArenaVoid.copy(alpha = 0.85f))
                 .border(1.dp, borderColor.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
-                .padding(horizontal = 8.dp, vertical = 2.dp),
+                .padding(horizontal = 7.dp, vertical = 1.dp),
         )
     }
 }

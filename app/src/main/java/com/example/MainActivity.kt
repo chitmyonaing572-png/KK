@@ -69,7 +69,7 @@ fun ClashLiveScreen(viewModel: BattleViewModel) {
             modifier = Modifier.fillMaxSize(),
         )
 
-        // 2. Top Live HUD (Viewers, Camera/Audio Quick Controls, Girls vs Boys HP)
+        // 2. Compact Top Live HUD (Tiny LIVE pill + Non-overlapping buttons + HP bars)
         TopLiveBattleHud(
             uiState = uiState,
             onToggleCamera = { viewModel.toggleCamera(!uiState.isCameraEnabled) },
@@ -84,12 +84,12 @@ fun ClashLiveScreen(viewModel: BattleViewModel) {
             modifier = Modifier.align(Alignment.TopCenter),
         )
 
-        // 3. Animated Gift Banner Toast
+        // 3. Animated Gift Banner Toast centered over the middle bridge (never overlaps castles!)
         GiftBannerToast(
             banner = uiState.activeBanner,
             modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(top = 184.dp, start = 12.dp, end = 12.dp),
+                .align(Alignment.Center)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
         )
 
         // 4. Draggable CameraX Facecam PiP Overlay
@@ -100,31 +100,29 @@ fun ClashLiveScreen(viewModel: BattleViewModel) {
             onFlipCamera = { viewModel.flipCamera() },
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(top = 184.dp, end = 12.dp),
+                .padding(top = 152.dp, end = 10.dp),
         )
 
-        // 5. Floating Live Chat Feed + Burmese Voice Caption Ticker
+        // 5. Compact Live Chat Feed tucked along mid-left (never covers Boys or Girls Base!)
         LiveChatOverlayFeed(
             messages = uiState.chatMessages,
             modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(
-                    start = 12.dp,
-                    bottom = if (uiState.isCleanStreamMode) 56.dp else 178.dp,
-                ),
+                .align(Alignment.CenterStart)
+                .padding(start = 8.dp, top = 76.dp),
         )
 
+        // 6. Burmese Voice Caption Pill cleanly above bottom deck
         BurmeseVoiceCaptionPill(
             caption = uiState.lastVoiceCaption,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(
                     horizontal = 12.dp,
-                    vertical = if (uiState.isCleanStreamMode) 18.dp else 146.dp,
+                    vertical = if (uiState.isCleanStreamMode) 16.dp else 132.dp,
                 ),
         )
 
-        // 6. Bottom Team Selector & Gift Trigger Deck
+        // 7. Bottom Team Selector & Gift Trigger Deck
         BottomGiftControlDeck(
             selectedTeam = uiState.selectedGiftTeam,
             giftRules = uiState.giftRules,
@@ -135,14 +133,14 @@ fun ClashLiveScreen(viewModel: BattleViewModel) {
             modifier = Modifier.align(Alignment.BottomCenter),
         )
 
-        // 7. Victory Overlay & Auto-Next-Round Countdown
+        // 8. Victory Overlay & Auto-Next-Round Countdown
         VictoryOverlay(
             winnerTeam = uiState.winnerTeam,
             countdownSec = uiState.victoryCountdownSec,
             onRematchNow = { viewModel.resetRoundNow() },
         )
 
-        // 8. Streamer Controls Bottom Sheet (Music/Audio, Gift Rules, Stream Config)
+        // 9. Streamer Controls Bottom Sheet (Music/Audio, Gift Rules, TikTok Live Connection)
         activeSheetTab?.let { tab ->
             LiveControlsBottomSheet(
                 uiState = uiState,
@@ -154,9 +152,10 @@ fun ClashLiveScreen(viewModel: BattleViewModel) {
                     viewModel.updateGiftRule(gift, troop, count)
                 },
                 onResetGiftRules = { viewModel.resetGiftRules() },
-                onUpdateStreamConfig = { handle, auto, maxHp ->
-                    viewModel.updateStreamConfig(handle, auto, maxHp)
+                onUpdateStreamConfig = { handle, bridgeWs, auto, maxHp, connectNow ->
+                    viewModel.updateStreamConfig(handle, bridgeWs, auto, maxHp, connectNow)
                 },
+                onDisconnectLive = { viewModel.disconnectTikTokLive() },
                 onToggleCleanMode = { viewModel.toggleCleanStreamMode() },
                 onResetRound = { viewModel.resetRoundNow() },
             )
